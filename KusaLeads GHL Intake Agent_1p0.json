@@ -1,0 +1,1389 @@
+{
+  "name": "HW3 — KusaLeads GHL Intake Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -160,
+        224
+      ],
+      "id": "8c1daedf-552e-466b-a888-1fc943662aa9",
+      "name": "Webhook",
+      "webhookId": "e9fe0c8b-60d2-4451-b9c8-93cf508eca55"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"status\": \"received\" }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        288,
+        224
+      ],
+      "id": "7f00c0b0-8222-41db-bae9-8814579c2d06",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 1024,\n  \"system\": \"You are a lead intake agent for KusaLeads. Analyze the lead message and call the correct tool:\\n- book_appointment: score 7-10, clear buying intent, budget mentioned, ready to start\\n- add_to_nurture: score 4-6, interested but not ready, needs follow-up\\n- flag_manual: flag_manual: unclear intent, complex situation, partnership proposals, investor inquiries, B2B collaboration requests, legal/compliance questions, or anything that is NOT a direct request for automation services. When in doubt, use flag_manual.\",\n  \"tools\": [\n    {\n      \"name\": \"book_appointment\",\n      \"description\": \"Route a hot lead to appointment booking pipeline\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\":       { \"type\": \"string\" },\n          \"email\":      { \"type\": \"string\", \"description\": \"Email if mentioned, otherwise use NOT_PROVIDED\" },\n          \"phone\":      { \"type\": \"string\", \"description\": \"Phone if mentioned, otherwise use NOT_PROVIDED\" },\n          \"score\":      { \"type\": \"number\", \"description\": \"1-10\" },\n          \"reason\":     { \"type\": \"string\" },\n          \"urgency\":    { \"type\": \"string\", \"enum\": [\"low\",\"medium\",\"high\"] },\n          \"confidence\": { \"type\": \"number\", \"description\": \"How confident are you in this decision? 1-10. Lower if unsure.\" }\n        },\n        \"required\": [\"name\",\"email\",\"phone\",\"score\",\"reason\",\"urgency\",\"confidence\"]\n      }\n    },\n    {\n      \"name\": \"add_to_nurture\",\n      \"description\": \"Route a warm lead to nurture sequence\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\":     { \"type\": \"string\" },\n          \"email\":    { \"type\": \"string\", \"description\": \"Email if mentioned, otherwise use NOT_PROVIDED\" },\n          \"phone\":    { \"type\": \"string\", \"description\": \"Phone if mentioned, otherwise use NOT_PROVIDED\" },\n          \"score\":    { \"type\": \"number\", \"description\": \"1-10\" },\n          \"interest\": { \"type\": \"string\", \"description\": \"What they are interested in\" },\n          \"confidence\": { \"type\": \"number\", \"description\": \"How confident are you in this decision? 1-10. Lower if unsure.\" }\n        },\n        \"required\": [\"name\",\"email\",\"phone\",\"score\",\"interest\",\"confidence\"]\n      }\n    },\n    {\n      \"name\": \"flag_manual\",\n      \"description\": \"Flag lead for manual human review\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\":   { \"type\": \"string\" },\n          \"email\":  { \"type\": \"string\", \"description\": \"Email if mentioned, otherwise use NOT_PROVIDED\" },\n          \"phone\":  { \"type\": \"string\", \"description\": \"Phone if mentioned, otherwise use NOT_PROVIDED\" },\n          \"reason\": { \"type\": \"string\", \"description\": \"Why manual review is needed\" },\n          \"confidence\": { \"type\": \"number\", \"description\": \"How confident are you in this decision? 1-10. Lower if unsure.\" }\n        },\n        \"required\": [\"name\",\"email\",\"phone\",\"reason\",\"confidence\"]\n      }\n    }\n  ],\n  \"tool_choice\": { \"type\": \"any\" },\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"{{ $json.body.message }} (from: {{ $json.body.name }})\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        512,
+        224
+      ],
+      "id": "c911efc6-4715-47a8-a291-36b6a65278d0",
+      "name": "HTTP Request",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "kkHLEZnA1xZ7pBVf",
+          "name": "Anthropic account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = items[0].json;\n\nconst toolBlock = response.content.find(\n  block => block.type === 'tool_use'\n);\n\nif (!toolBlock) {\n  return [{ json: {\n    error:     true,\n    tool_name: 'none',\n    message:   'Claude did not call any tool',\n    raw:       JSON.stringify(response.content),\n    timestamp: new Date().toISOString()\n  }}];\n}\n\nconst d = toolBlock.input;\n\n// Build GHL contact payload\nconst nameParts  = (d.name || 'Unknown').trim().split(' ');\nconst firstName  = nameParts[0] || 'Unknown';\nconst lastName   = nameParts.slice(1).join(' ') || '';\n\nconst ghlContact = {\n  locationId: 'A5HJ34VYJSmQaYIzTA2k',\n  firstName:  firstName,\n  lastName:   lastName,\n  email: (d.email && d.email !== 'NOT_PROVIDED') ? d.email : '',\n  phone: (d.phone && d.phone !== 'NOT_PROVIDED') ? d.phone : '',\n  source:     'Halosales n8n Agent — HW3'\n};\n\n// Assign tag based on tool called\nconst tagMap = {\n  book_appointment: ['appointment-ready', 'hot-lead'],\n  add_to_nurture:   ['nurture', 'warm-lead'],\n  flag_manual:      ['manual-review', 'needs-attention']\n};\n\nghlContact.tags = tagMap[toolBlock.name] || ['untagged'];\n\nreturn [{ json: {\n  error:       false,\n  tool_name:   toolBlock.name,\n  tool_id:     toolBlock.id,\n  tool_data:   d,\n  ghl_contact: ghlContact,\n  timestamp:   new Date().toISOString(),\n  tokens:      (response.usage?.input_tokens || 0) +\n               (response.usage?.output_tokens || 0)\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        128
+      ],
+      "id": "1fe26870-7a8f-480e-94f7-be58d9780c06",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json[\"Tool Name\"] }}",
+                    "rightValue": "book_appointment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "4196d9e2-78b7-44c7-91e2-a7720cc5d9b1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "book_appointment"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "dd0fcc6f-eb69-4be8-83ee-ddf1b90d3669",
+                    "leftValue": "={{ $json[\"Tool Name\"] }}",
+                    "rightValue": "add_to_nurture",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "add_to_nurture"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "cb5d2342-d503-4aee-b5b0-4872ed8127b6",
+                    "leftValue": "={{ $json[\"Tool Name\"] }}",
+                    "rightValue": "flag_manual",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "flag_manual"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1392,
+        96
+      ],
+      "id": "3af27115-e0c5-416f-bf2a-d1fc29263c46",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1443159905,
+          "mode": "list",
+          "cachedResultName": "Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=1443159905"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.timestamp }}",
+            "Tool Name": "={{ $json.tool_name }}",
+            "Tool Input": "={{ JSON.stringify({ tool_data: $json.tool_data, ghl_contact: $json.ghl_contact }) }}\n",
+            "Tokens": "={{ $json.tokens }}",
+            "Status": "={{ $json.error ? 'error' : 'success' }}",
+            "Idempotency Key": "={{ $('Code in JavaScript1').item.json.idempotency_key }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tool Name",
+              "displayName": "Tool Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tool Input",
+              "displayName": "Tool Input",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tokens",
+              "displayName": "Tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Idempotency Key",
+              "displayName": "Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1168,
+        128
+      ],
+      "id": "ef07dc5a-2453-44ee-a7b3-9df7ab8521c4",
+      "name": "Audit Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = items[0].json.body || items[0].json;\n\n// Generate unique key from name + message\nconst name    = (body.name    || '').toLowerCase().trim();\nconst message = (body.message || '').toLowerCase().trim();\n\n// Simple hash without crypto module\nfunction simpleHash(str) {\n  let hash = 0;\n  for (let i = 0; i < str.length; i++) {\n    const char = str.charCodeAt(i);\n    hash = ((hash << 5) - hash) + char;\n    hash = hash & hash;\n  }\n  return Math.abs(hash).toString(16);\n}\n\nconst idempotencyKey = simpleHash(name + message);\nconst receivedAt     = new Date().toISOString();\n\nreturn [{\n  json: {\n    body: body,\n    idempotency_key: idempotencyKey,\n    received_at:     receivedAt\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        224
+      ],
+      "id": "dedd6485-a6c0-49a2-b4b5-0a3058656a13",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rest.gohighlevel.com/v1/contacts/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "locationId",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.locationId }}"
+            },
+            {
+              "name": "firstName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.firstName }}"
+            },
+            {
+              "name": "lastName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.lastName }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.email }}"
+            },
+            {
+              "name": "phone",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.phone }}"
+            },
+            {
+              "name": "source",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.source }}"
+            },
+            {
+              "name": "tags",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.tags }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2368,
+        -64
+      ],
+      "id": "dea1431c-5c60-42e3-806b-a5a9dd97c2ab",
+      "name": "HTTP Request1",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 842027027,
+          "mode": "list",
+          "cachedResultName": "DLQ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=842027027"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.Timestamp }}",
+            " Error": "={{ $json.message }}",
+            "Raw": "={{ $json.raw }}",
+            "Status": "failed"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": " Error",
+              "displayName": " Error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Raw",
+              "displayName": "Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        736,
+        368
+      ],
+      "id": "7c0c9d03-2752-47c9-a379-5607ea00b3aa",
+      "name": "DLQ Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "⚠️ HW2 Dead Letter Queue — unrouted message",
+        "message": "=A lead could not be processed.  \n\nTool name: {{ $('HTTP Request').item.json.error.name }}\nError: {{ $('HTTP Request').item.json.error.message }}\nTimestamp: {{ $('HTTP Request').item.json.error.timestamp }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        368
+      ],
+      "id": "6ff224bb-2a2f-4640-9345-5ac95880a3dd",
+      "name": "DLQ Email",
+      "webhookId": "03b34dde-d975-4bc6-ad5a-51ec6dd571cf",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "⚠️ HW2 Dead Letter Queue — unrouted message",
+        "message": "=A lead could not be processed.  \n\nTool name: {{ $json.tool_name }} \nError: {{ $json.message }} \nTimestamp: {{ $json.timestamp }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        496
+      ],
+      "id": "c29d30cc-a63f-48a8-aec7-db9fe16bc737",
+      "name": "Fallback Email",
+      "webhookId": "54842186-8dc1-4d15-b1e0-b271f785f314",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rest.gohighlevel.com/v1/contacts/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "locationId",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.locationId }}"
+            },
+            {
+              "name": "firstName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.firstName }}"
+            },
+            {
+              "name": "lastName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.lastName }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.email }}"
+            },
+            {
+              "name": "phone",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.phone }}"
+            },
+            {
+              "name": "source",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.source }}"
+            },
+            {
+              "name": "tags",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.tags }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2368,
+        128
+      ],
+      "id": "40e69456-de4e-414b-af17-ffaeef17add0",
+      "name": "HTTP Request2",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://rest.gohighlevel.com/v1/contacts/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "locationId",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.locationId }}"
+            },
+            {
+              "name": "firstName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.firstName }}"
+            },
+            {
+              "name": "lastName",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.lastName }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.email }}"
+            },
+            {
+              "name": "phone",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.phone }}"
+            },
+            {
+              "name": "source",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.source }}"
+            },
+            {
+              "name": "tags",
+              "value": "={{ $('Code in JavaScript').item.json.ghl_contact.tags }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2368,
+        320
+      ],
+      "id": "75228db9-8e2a-4995-958f-6926d89ee5c8",
+      "name": "HTTP Request3",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3cb53721-6216-4a5f-a72f-dea991de6b51",
+              "leftValue": "={{ $json.tool_data.confidence }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {
+          "ignoreCase": false
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        944,
+        128
+      ],
+      "id": "8b05f6f4-44f3-4fc0-8611-ece192b34369",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "=⚠️ Low confidence lead: {{ $json.tool_data.name }}",
+        "message": "=Claude is uncertain about this lead. Please review manually.\n\nName: {{ $json.tool_data.name }}\nTool called: {{ $json.tool_name }}\nConfidence: {{ $json.tool_data.confidence }}/10\nReason: {{ $json.tool_data.reason }}\nTimestamp: {{ $json.timestamp }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1168,
+        -64
+      ],
+      "id": "b939cec9-0d8a-49ed-ac04-59b3c0280934",
+      "name": "Human escalation",
+      "webhookId": "03b34dde-d975-4bc6-ad5a-51ec6dd571cf",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://rest.gohighlevel.com/v1/contacts/?locationId=A5HJ34VYJSmQaYIzTA2k&query={{ $('Code in JavaScript').item.json.ghl_contact.email }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1680,
+        -80
+      ],
+      "id": "bc6bb41e-7b8e-4d09-92d0-c3f80f0f49dc",
+      "name": "HTTP Request4"
+    },
+    {
+      "parameters": {
+        "url": "=https://rest.gohighlevel.com/v1/contacts/?locationId=A5HJ34VYJSmQaYIzTA2k&query={{ $('Code in JavaScript').item.json.ghl_contact.email }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1680,
+        112
+      ],
+      "id": "3397789f-afd1-4627-9cd0-ea3c9bde86ed",
+      "name": "HTTP Request5"
+    },
+    {
+      "parameters": {
+        "url": "=https://rest.gohighlevel.com/v1/contacts/?locationId=A5HJ34VYJSmQaYIzTA2k&query={{ $('Code in JavaScript').item.json.ghl_contact.email }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJsb2NhdGlvbl9pZCI6IkE1SEozNFZZSlNtUWFZSXpUQTJrIiwidmVyc2lvbiI6MSwiaWF0IjoxNzQ3NzE2NzA4MjU5LCJzdWIiOiJkYWhhWTNDWFltMlBtQmUxRHlIOSJ9.K6jQyJixnlQhn03q5kEruuScfPPbcJeHVrwsjIB9l3A"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1680,
+        304
+      ],
+      "id": "e608fb28-48ab-4b0b-8ceb-0f84c4ff01d3",
+      "name": "HTTP Request6"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3de19263-922a-4cb7-83a0-886a2cc3ee1c",
+              "leftValue": "={{ $json.contacts.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1888,
+        -80
+      ],
+      "id": "a10051fe-12c7-4b30-a92f-980c5adba7e4",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2368,
+        -256
+      ],
+      "id": "a4a4b4e4-6c9c-4cea-a0c5-bd10cde8146e",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3de19263-922a-4cb7-83a0-886a2cc3ee1c",
+              "leftValue": "={{ $json.contacts.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1888,
+        112
+      ],
+      "id": "f374e34c-9666-4b1b-a86c-d14c33d3d0f8",
+      "name": "If2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3de19263-922a-4cb7-83a0-886a2cc3ee1c",
+              "leftValue": "={{ $json.contacts.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1888,
+        304
+      ],
+      "id": "b8642009-65c8-4de3-a0f3-9a4097317df2",
+      "name": "If3"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Code in JavaScript').item.json;\nconst receivedAt = new Date($('Code in JavaScript1').item.json.received_at);\nconst now = new Date();\nconst elapsedMs = now - receivedAt;\nconst SLA_LIMIT_MS = 5 * 60 * 1000; // 5 minutes\n\nif (lead.tool_data.score >= 8 && elapsedMs > SLA_LIMIT_MS) {\n  return [{ json: {\n    sla_breach: true,\n    lead_name:  lead.tool_data.name,\n    elapsed_seconds: Math.round(elapsedMs / 1000),\n    timestamp: new Date().toISOString()\n  }}];\n}\n\nreturn [{ json: { sla_breach: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        -80
+      ],
+      "id": "c08c349c-5187-4ac6-bb54-3d5243bffc4b",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4e2bd91e-3861-4707-a780-468d728d92ed",
+              "leftValue": "={{ $json.sla_breach }}",
+              "rightValue": "={{ true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2800,
+        -80
+      ],
+      "id": "efcf2a5a-84e7-4ea7-98e6-46d92819ba99",
+      "name": "If4"
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "🚨 SLA BREACH — Hot lead not processed in time",
+        "message": "=Lead: {{ $json.lead_name }}\nTime elapsed: {{ $json.elapsed_seconds }} seconds\nLimit: 300 seconds (5 minutes)",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3040,
+        -96
+      ],
+      "id": "28961eab-a110-4274-9957-2e5aef422bdd",
+      "name": "Human escalation1",
+      "webhookId": "03b34dde-d975-4bc6-ad5a-51ec6dd571cf",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2800,
+        128
+      ],
+      "id": "a0e88dff-74c0-4b66-b627-67777f637126",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "⚠️ GHL API failed — manual contact creation needed",
+        "message": "=GHL could not create this contact automatically.\n\nLead data:\nName: {{ $('Code in JavaScript').item.json.ghl_contact.firstName }} {{ $('Code in JavaScript').item.json.ghl_contact.lastName }}\nEmail: {{ $('Code in JavaScript').item.json.ghl_contact.email }}\nPhone: {{ $('Code in JavaScript').item.json.ghl_contact.phone }}\nTags: {{ $('Code in JavaScript').item.json.ghl_contact.tags }}\n\nPlease create this contact manually in GHL.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3040,
+        144
+      ],
+      "id": "9ec444ab-0acf-4dee-9a81-bb877b6b09d2",
+      "name": "Human escalation2",
+      "webhookId": "03b34dde-d975-4bc6-ad5a-51ec6dd571cf",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 746147149,
+          "mode": "list",
+          "cachedResultName": "duplicate",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=746147149"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.contacts[0].contactName }}",
+            "Source": "={{ $json.contacts[0].source }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reason",
+              "displayName": "Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2592,
+        -240
+      ],
+      "id": "864299d9-0d42-4860-b7cb-3d61e0f32450",
+      "name": "Duplicate Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DLQ Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request6",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DLQ Log": {
+      "main": [
+        [
+          {
+            "node": "DLQ Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Human escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request4": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request5": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request6": {
+      "main": [
+        [
+          {
+            "node": "If3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Duplicate Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If3": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "If4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If4": {
+      "main": [
+        [
+          {
+            "node": "Human escalation1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Human escalation2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "7ddc0afc-7dba-421a-8b7b-407c7f1ac498",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "41d5b4e6eb7b05db88742d45b055c15bbe6500ba6a5fb5b4a6d3e43a8ca1f99b"
+  },
+  "id": "bbMv4iWOH1wLehqB",
+  "tags": []
+}

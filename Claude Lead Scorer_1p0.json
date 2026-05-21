@@ -1,0 +1,472 @@
+{
+  "name": "HW1 — Claude Lead Scorer",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "141041a5-8a45-42b8-be12-2a295e29800c",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 1024,\n  \"system\": \"You are a lead qualification agent for KusaLeads. ALWAYS use the qualify_lead tool. Never reply with text only.\",\n  \"tools\": [\n    {\n      \"name\": \"qualify_lead\",\n      \"description\": \"Save a qualified lead with a score and reason\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\",\n            \"description\": \"Full name of the lead\"\n          },\n          \"score\": {\n            \"type\": \"number\",\n            \"description\": \"Lead score from 1 to 10. 10 = hottest lead, 1 = cold.\"\n          },\n          \"reason\": {\n            \"type\": \"string\",\n            \"description\": \"1-2 sentence explanation of why this score was given\"\n          },\n          \"urgency\": {\n            \"type\": \"string\",\n            \"enum\": [\"low\", \"medium\", \"high\"],\n            \"description\": \"How urgently this lead needs follow-up\"\n          }\n        },\n        \"required\": [\"name\", \"score\", \"reason\", \"urgency\"]\n      }\n    }\n  ],\n\"tool_choice\": { \"type\": \"tool\", \"name\": \"qualify_lead\" },\n\"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Hi I'm Ian Chavit. Hi just browsing. Do you do free consultations? Not sure if I need this yet.\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "c4e64dc1-e382-419c-80c4-533bb1a25dd8",
+      "name": "HTTP Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "kkHLEZnA1xZ7pBVf",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = items[0].json;\n\nconst toolBlock = response.content.find(\n  block => block.type === 'tool_use'\n);\n\nif (!toolBlock) {\n  return [{ json: {\n    error: true,\n    message: 'Claude did not call the tool',\n    raw:     JSON.stringify(response.content),\n    timestamp: new Date().toISOString()\n    }}];\n}\n\nconst lead = toolBlock.input;\n\nreturn [{ json: {\n  error:     false,\n  name:      lead.name,\n  score:     lead.score,\n  reason:    lead.reason,\n  urgency:   lead.urgency,\n  timestamp: new Date().toISOString()\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "1276f030-fabc-4c9f-9050-5c44c333e991",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.name }}",
+            "Score": "={{ $json.score }}",
+            "Reason": "={{ $json.reason }}",
+            "Urgency": "={{ $json.urgency }}",
+            "Timestamp": "={{ $json.timestamp }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reason",
+              "displayName": "Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        864,
+        -64
+      ],
+      "id": "f051ec81-31ea-4b31-be30-2dca5f53eb6f",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "14e72167-e532-4c23-8b49-a8a04f104a30",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "={{ true }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        624,
+        0
+      ],
+      "id": "ef6c374c-4b5d-44bb-8700-2d1c53172cd6",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 853689083,
+          "mode": "list",
+          "cachedResultName": "error",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=853689083"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.timestamp }}",
+            "Message": "={{ $json.message }}",
+            "Row": "={{ $json.raw }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Row",
+              "displayName": "Row",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        864,
+        128
+      ],
+      "id": "f0ee3662-9cf6-442b-a515-22107626a046",
+      "name": "Error log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "harveym.dev@gmail.com",
+        "subject": "Error in HW1",
+        "message": "=Error in HW1 — Claude did not call the tool.\n\nMessage: {{ $('Code in JavaScript').item.json.message }}\nRaw response: {{ $('Code in JavaScript').item.json.raw }}\nTimestamp: {{ $('Code in JavaScript').item.json.timestamp }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1072,
+        128
+      ],
+      "id": "134a0f1a-76a1-4e26-bc20-36252ce2380f",
+      "name": "Email Notif Error",
+      "webhookId": "d4b67c0c-aa92-4688-84cf-320b7da2d77a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qSXHggh1TG8zQKb8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc",
+          "mode": "list",
+          "cachedResultName": "KusaLeads — Claude Scored Leads v2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2081347710,
+          "mode": "list",
+          "cachedResultName": "execution log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1K9ddMBgsEfLxI8z7Wq7yDtYPlLGpCBxHTdrDA923uuc/edit#gid=2081347710"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.Name }}",
+            "Score": "={{ $json.Score }}",
+            "Timestamp": "={{ $json.Timestamp }}",
+            "Tokens": "={{ $('HTTP Request').item.json.usage.input_tokens + $('HTTP Request').item.json.usage.output_tokens }}",
+            "Status": "={{ \"success\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tokens",
+              "displayName": "Tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1072,
+        -64
+      ],
+      "id": "1932b753-fa5e-4eb4-893f-70d543acbf64",
+      "name": "Execution log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0J0hKcrkZ8LxHWP0",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error log": {
+      "main": [
+        [
+          {
+            "node": "Email Notif Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Execution log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "71d71c4c-7d4d-4a2b-86d9-3f7267f8ed04",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "41d5b4e6eb7b05db88742d45b055c15bbe6500ba6a5fb5b4a6d3e43a8ca1f99b"
+  },
+  "id": "TUpUQaErTr1l0Oi7",
+  "tags": []
+}
